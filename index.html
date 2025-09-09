@@ -3,43 +3,56 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Felles handleliste — kompakt</title>
+<title>Felles handleliste — mobil kompakt</title>
 <style>
   :root{
     --bg:#0b0f16; --panel:#0f1421; --border:#232a3b; --muted:#8b95aa; --text:#e8edf6;
-    --chip:#182034; --chip-b:#2a3144;
+    --chip:#10192d; --chip-b:#2a3144; --field:#182034; --field-b:#2a3144;
   }
   *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,Inter,Arial,sans-serif;display:flex;justify-content:center;padding:16px}
-  .app{width:min(720px,100%);display:flex;flex-direction:column;gap:10px}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,Inter,Arial,sans-serif;display:flex;justify-content:center;padding:12px}
+  .app{width:min(620px,100%);display:flex;flex-direction:column;gap:10px}
 
   .card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:10px}
   h1{margin:0 0 6px 0;font-size:18px}
 
-  /* topp-felt */
+  /* toppfelt */
   .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-  input,button{height:36px;border-radius:10px;border:1px solid var(--chip-b);background:var(--chip);color:var(--text);padding:6px 10px}
-  input[type="text"]{flex:1;min-width:160px}
-  input[type="date"]{min-width:120px}
+  input[type="text"], input[type="date"], button{
+    height:34px;border-radius:10px;border:1px solid var(--field-b);background:var(--field);
+    color:var(--text);padding:6px 10px
+  }
+  input[type="text"]{flex:1;min-width:140px}
   button{cursor:pointer}
-  .pill{background:var(--chip);border:1px solid var(--chip-b);border-radius:999px;padding:6px 10px;color:var(--muted);font-size:12px}
+  .pill{background:var(--field);border:1px solid var(--field-b);border-radius:999px;padding:6px 10px;color:var(--muted);font-size:12px}
   .status{margin-left:auto;color:var(--muted);font-size:12px}
 
-  /* liste — svært kompakt */
+  /* liste – ULTRA kompakt */
   ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
-  li.item{display:grid;grid-template-columns:26px 1fr auto;gap:8px;align-items:center;
-          background:#0e1320;border:1px solid #27314e;border-radius:10px;padding:6px 8px}
-  li.item.done{opacity:.55}
-  .chk{width:20px;height:20px}
-  .txt{min-height:22px;line-height:1.2;font-size:15px;padding:4px 6px;border-radius:6px;background:transparent;outline:none}
-  .txt:focus{background:#0f1526;border:1px dashed #344266}
-  .date{height:30px;font-size:12px;padding:2px 6px;border-radius:8px;min-width:112px}
+  li.item{
+    display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:center;
+    background:#0e1320;border:1px solid #27314e;border-radius:10px;padding:6px 8px
+  }
+  .item.done{opacity:.55}
+  .chk{width:18px;height:18px;accent-color:#4f8cff}
 
-  /* ekstra små skjermer */
+  .txt{
+    min-height:20px;line-height:1.15;font-size:15px;border-radius:6px;padding:2px 4px;
+    background:transparent;outline:none;-webkit-user-select:text
+  }
+  .txt:focus{background:#0f1526;border:1px dashed #344266}
+
+  .date{
+    -webkit-appearance:none; appearance:none;
+    height:28px; font-size:12px; line-height:28px; padding:0 8px; min-width:108px;
+    border-radius:999px; border:1px solid var(--chip-b); background:var(--chip); color:var(--text)
+  }
+
+  /* iPhone små skjermer */
   @media (max-width:420px){
-    input,button{height:34px}
+    input[type="text"], input[type="date"], button{height:32px}
     .txt{font-size:14px}
-    .date{min-width:100px}
+    .date{min-width:96px}
   }
 </style>
 </head>
@@ -52,11 +65,11 @@
       <span class="pill">Liste: <b id="listIdLabel"></b></span>
     </div>
     <div class="row">
-      <input id="addDate" type="date" title="Dato" />
-      <input id="line" type="text" placeholder="Skriv f.eks. «6 egg» og trykk Enter…" autofocus />
+      <input id="addDate" type="date" title="Dato">
+      <input id="line" type="text" placeholder="Skriv f.eks. «6 egg» og trykk Enter…" autofocus>
       <button id="addBtn">Legg til</button>
       <button id="clearBtn">Fjern kjøpte</button>
-      <button id="copyBtn" title="Kopiér lenke til denne listen">Kopiér lenke</button>
+      <button id="copyBtn" title="Kopiér lenke">Kopiér lenke</button>
       <span class="status" id="status">Kobler til…</span>
     </div>
   </div>
@@ -68,17 +81,17 @@
 </div>
 
 <script type="module">
-/* --- Firebase v12 --- */
+/* Firebase v12 (samme prosjekt som kalenderen) */
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.2.1/firebase-app.js";
 import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/12.2.1/firebase-auth.js";
 import { getDatabase, ref, onValue, set, remove, push, update } from "https://www.gstatic.com/firebasejs/12.2.1/firebase-database.js";
 
-/* --- felles ID via ?list= --- */
+/* delt liste via ?list= (default: handleliste) */
 const raw = new URLSearchParams(location.search).get('list') || 'handleliste';
 const LIST_ID = ('list-' + raw).toLowerCase().replace(/[^a-z0-9_-]/g,'').slice(0,40);
 document.getElementById('listIdLabel').textContent = raw;
 
-/* --- din Firebase --- */
+/* din Firebase */
 const firebaseConfig = {
   apiKey: "AIzaSyAI023f2ceRUDl7Gyz7onOyEZPaxQG_G5c",
   authDomain: "fir-calendar-bda1d.firebaseapp.com",
@@ -92,7 +105,7 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db   = getDatabase(app);
 
-/* --- elementer --- */
+/* elements */
 const statusEl = document.getElementById('status');
 const addDate  = document.getElementById('addDate');
 const lineEl   = document.getElementById('line');
@@ -101,9 +114,9 @@ const clearBtn = document.getElementById('clearBtn');
 const copyBtn  = document.getElementById('copyBtn');
 const listEl   = document.getElementById('list');
 
-/* --- helpers --- */
-const pad2 = n => String(n).padStart(2,'0');
-const today = ()=>{ const d=new Date(); return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`; };
+/* helpers */
+const pad2=n=>String(n).padStart(2,'0');
+const today=()=>{const d=new Date();return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`};
 addDate.value = today();
 
 const path = id => `shared/${LIST_ID}/items/${id}`;
@@ -111,7 +124,7 @@ let items = {}; // {id:{line,date,done,ts}}
 
 function render(){
   const arr = Object.entries(items).map(([id,v])=>({id,...v}));
-  // kompakt: ikke grupper, sorter etter dato, done, tid
+  // én rad per vare: sorter dato, done, tid
   arr.sort((a,b)=> (a.date||'').localeCompare(b.date||'') || (a.done-b.done) || (a.ts-b.ts));
   listEl.innerHTML='';
   if(!arr.length){
@@ -125,7 +138,9 @@ function render(){
     const cb = document.createElement('input'); cb.type='checkbox'; cb.className='chk'; cb.checked=!!it.done;
     cb.addEventListener('change', ()=> update(ref(db, path(it.id)), {done:cb.checked}));
 
-    const txt = document.createElement('div'); txt.className='txt'; txt.contentEditable='true'; txt.textContent=it.line || '';
+    const txt = document.createElement('div'); txt.className='txt'; txt.contentEditable='true'; txt.textContent = it.line || '';
+    // lagre når du er ferdig å skrive (blur); Enter flytter fokus videre
+    txt.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); txt.blur(); }});
     txt.addEventListener('blur', ()=> update(ref(db, path(it.id)), {line: txt.innerText.trim() || '(tom)'}));
 
     const di = document.createElement('input'); di.type='date'; di.className='date'; di.value = it.date || today();
@@ -145,12 +160,11 @@ async function addLine(){
   lineEl.value=''; lineEl.focus();
 }
 
-/* --- UI --- */
+/* UI */
 addBtn.addEventListener('click', addLine);
 lineEl.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); addLine(); } });
-
 clearBtn.addEventListener('click', async ()=>{
-  const ops={}; for(const [id,v] of Object.entries(items)){ if(v.done) ops[path(id)] = null; }
+  const ops={}; for(const [id,v] of Object.entries(items)){ if(v.done) ops[path(id)]=null; }
   if(Object.keys(ops).length) await update(ref(db), ops);
 });
 copyBtn.addEventListener('click', async ()=>{
@@ -158,7 +172,7 @@ copyBtn.addEventListener('click', async ()=>{
   try{ await navigator.clipboard.writeText(url); alert('Lenke kopiert!'); }catch{ prompt('Kopiér lenke', url); }
 });
 
-/* --- Firebase start --- */
+/* Firebase start */
 statusEl.textContent='Kobler til…';
 await signInAnonymously(auth).catch(e=>{ statusEl.textContent='Anon-innlogging feilet (aktiver i Firebase)'; throw e; });
 statusEl.textContent='Tilkoblet';
