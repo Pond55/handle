@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="no">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Felles handleliste</title>
+<style>
+  :root{--bg:#0b0f16;--panel:#0f1421;--border:#232a3b;--muted:#8b95aa;--text:#e8edf6}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,Segoe UI,Roboto,Inter,Arial,sans-serif;display:flex;justify-content:center;padding:22px}
+  .app{width:min(780px,100%);display:flex;flex-direction:column;gap:12px}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:12px}
+  h1{margin:0 0 8px 0;font-size:20px}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input,button{height:40px;border-radius:10px;border:1px solid #2a3144;background:#182034;color:var(--text);padding:8px 12px}
+  input[type="date"]{min-width:160px}
+  input[type="text"]{flex:1}
+  button{cursor:pointer}
+  .pill{background:#182034;border:1px solid #2a3144;border-radius:999px;padding:6px 10px;color:var(--muted);font-size:12px}
+  .status{margin-left:auto;color:var(--muted);font-size:12px}
+
+  /* Liste */
+  .section{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+  .sec-head{display:flex;align-items:center;gap:10px}
+  .sec-date{font-weight:800;background:#10192d;border:1px solid #2a3144;border-radius:10px;padding:6px 10px}
+  .sec-count{color:var(--muted);font-size:12px}
+
+  ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+  li{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;background:#0e1320;border:1px solid #27314e;border-radius:12px;padding:10px}
+  li.done{opacity:.6}
+  .txt[contenteditable="true"]{outline:none;border-radius:8px;padding:6px 8px;background:#0e1320}
+  .date-small{height:34px}
+  .ghost{opacity:.35}
+  @media (max-width:640px){
+    li{grid-template-columns:auto 1fr;grid-auto-rows:auto}
+    li .date-small{grid-column:2/3}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <h1>Felles handleliste</h1>
+      <span class="pill">Liste: <b id="listIdLabel"></b></span>
+    </div>
+    <div class="row">
+      <input id="addDate" type="date" title="Dato" />
+      <input id="line" type="text" placeholder="Skriv f.eks. «6 egg» og trykk Enter…" autofocus />
+      <button id="addBtn">Legg til</button>
+      <button id="clearBtn">Fjern kjøpte</button>
+      <button id="copyBtn" title="Kopiér lenke til denne listen">Kopiér lenke</button>
+      <span class="status" id="status">Kobler til…</span>
+    </div>
+  </div>
+
+  <div class="card" id="listWrap"></div>
+
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.2.1/firebase-app.js";
+import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/12.2.1/firebase-auth.js";
+import { getDatabase, ref, onValue, set, remove, push, update } from "https://www.gstatic.com/firebasejs/12.2.1/firebase-database.js";
+
+/* ---- URL-param for delt liste ---- */
+const raw = new URLSearchParams(location.search).get('list') || 'handleliste';
+const LIST_ID = ('list-' + raw).toLowerCase().replace(/[^a-z0-9_-]/g,'').slice(0,40);
+document.getElementById('listIdLabel').textContent = raw;
+
+/* ---- Firebase-konfig ---- */
+const config = {
+  apiKey: "AIzaSyAI023f2ceRUDl7Gyz7onOyEZPaxQG_G5c",
+  authDomain: "fir-calendar-bda1d.firebaseapp.com",
+  projectId: "fir-calendar-bda1d",
+  storageBucket: "fir-calendar-bda1d.firebasestorage.app",
+  messagingSenderId: "1026798914081",
+  appId: "1:1026798914081:web:2c412112482b77b82ff160",
+  databaseURL: "https://fir-calendar-bda1d-default-rtdb.europe-west1.firebasedatabase.app"
+};
+const app = initializeApp(config);
+const auth = getAuth(app);
+const db   = getDatabase(app);
+
+/* ---- Elementer ---- */
+const statusEl = document.getElementById('status');
+const lineEl   = document.getElementById('line');
+const addBtn   = document.getElementById('addBtn');
+const clearBtn = document.getElementById('clearBtn');
+const copyBtn  = document.getElementById('copyBtn');
+const addDate  = document.getElementById('addDate');
+const listWrap = document.getElementById('listWrap');
+
+/* ---- Hjelpere ---- */
+const pad2=n=>String(n).padStart(2,'0');
+const today=()=>{const d=new Date();return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`};
+addDate.value = today();
+
+const path = id => `shared/${LIST_ID}/items/${id}`;
+let items = {}; // {id:{line,date,done,ts}}
+
+function render(){
+  const arr = Object.entries(items).map(([id,v])=>({id,...v}));
+  // Sorter: dato stigende, så done (ikke kjøpt først), så tid
+  arr.sort((a,b)=> (a.date||'').localeCompare(b.date||'') || (a.done-b.done) || (a.ts-b.ts));
+
+  // Grupper per dato
+  const groups = {};
+  for(const it of arr){
+    const d = it.date || 'Uten dato';
+    (groups[d] ||= []).push(it);
+  }
+
+  listWrap.innerHTML = '';
+  const dates = Object.keys(groups).sort();
+  if(!dates.length){
+    listWrap.innerHTML = `<div class="ghost">Ingen varer ennå. Legg til over 👆</div>`;
+    return;
+  }
+
+  for(const d of dates){
+    const sec = document.createElement('div'); sec.className='section';
+    const head = document.createElement('div'); head.className='sec-head';
+    const badge = document.createElement('div'); badge.className='sec-date'; badge.textContent=d;
+    const left = groups[d].filter(x=>!x.done).length;
+    const cnt = document.createElement('div'); cnt.className='sec-count'; cnt.textContent = `${left}/${groups[d].length} igjen`;
+    head.append(badge,cnt);
+    const ul = document.createElement('ul');
+
+    for(const it of groups[d]){
+      const li = document.createElement('li'); if(it.done) li.classList.add('done');
+
+      const cb = document.createElement('input'); cb.type='checkbox'; cb.checked=!!it.done;
+      cb.addEventListener('change',()=> update(ref(db, path(it.id)), {done:cb.checked}));
+
+      const txt = document.createElement('div'); txt.className='txt'; txt.contentEditable='true'; txt.textContent=it.line||'';
+      txt.addEventListener('blur', ()=> update(ref(db, path(it.id)), {line: txt.innerText.trim() || '(tom)'}));
+
+      // Redigerbar ren dato på linja
+      const di = document.createElement('input'); di.type='date'; di.className='date-small'; di.value = it.date || today();
+      di.addEventListener('change', ()=> update(ref(db, path(it.id)), {date: di.value||today()}));
+
+      li.append(cb, txt, di);
+      ul.appendChild(li);
+    }
+
+    sec.append(head, ul);
+    listWrap.appendChild(sec);
+  }
+}
+
+/* ---- Legg til via Enter eller knapp ---- */
+async function addLine(){
+  const line = (lineEl.value||'').trim();
+  if(!line){ lineEl.focus(); return; }
+  const date = (addDate.value||today()).slice(0,10);
+  const id = push(ref(db, `shared/${LIST_ID}/items`)).key;
+  await set(ref(db, path(id)), { line, date, done:false, ts: Date.now() });
+  lineEl.value=''; lineEl.focus();
+}
+addBtn.addEventListener('click', addLine);
+lineEl.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); addLine(); } });
+
+/* ---- Fjern alle kjøpte ---- */
+clearBtn.addEventListener('click', async ()=>{
+  const ops = {};
+  for(const [id,v] of Object.entries(items)){ if(v.done) ops[path(id)] = null; }
+  if(Object.keys(ops).length) await update(ref(db), ops);
+});
+
+/* ---- Kopiér delingslenke ---- */
+copyBtn.addEventListener('click', async ()=>{
+  const url = `${location.origin}${location.pathname}?list=${encodeURIComponent(raw)}`;
+  try{ await navigator.clipboard.writeText(url); alert('Lenke kopiert!'); }catch{ prompt('Kopiér lenke', url); }
+});
+
+/* ---- Firebase start ---- */
+statusEl.textContent='Kobler til…';
+await signInAnonymously(auth).catch(e=>{ statusEl.textContent='Anon-innlogging feilet (aktiver i Firebase)'; throw e; });
+statusEl.textContent='Tilkoblet';
+
+onValue(ref(db, `shared/${LIST_ID}/items`), (snap)=>{
+  items = snap.val() || {};
+  render();
+}, (err)=>{ console.error(err); statusEl.textContent='DB-regler blokkerer / nettfeil'; });
+</script>
+</body>
+</html>
